@@ -10,6 +10,8 @@ import {
   rescheduleSchema,
 } from "@/modules/bookings/booking.admin.schemas";
 import * as bookings from "@/modules/bookings/booking.admin.service";
+import { createQuoteSchema } from "@/modules/quotes/quote.schemas";
+import * as quotes from "@/modules/quotes/quote.service";
 
 const router = Router();
 
@@ -59,6 +61,22 @@ router.post("/:idOrRef/reschedule", validate(rescheduleSchema), async (req, res)
 router.post("/:idOrRef/cancel", validate(reasonSchema), async (req, res) => {
   const data = await bookings.cancelBookingByStaff(refParam(req), req.body.reason, ctx(req));
   res.json({ success: true, message: "Booking cancelled", data });
+});
+
+// Quotes
+
+router.get("/:idOrRef/quotes", async (req, res) => {
+  res.json({ success: true, data: await quotes.listBookingQuotes(refParam(req)) });
+});
+
+router.post("/:idOrRef/quotes", validate(createQuoteSchema), async (req, res) => {
+  const data = await quotes.createQuote(refParam(req), req.body, ctx(req));
+  res.status(201).json({ success: true, message: "Quote sent", data });
+});
+
+router.post("/:idOrRef/quotes/current/withdraw", validate(reasonSchema), async (req, res) => {
+  const data = await quotes.withdrawCurrentQuote(refParam(req), req.body.reason, ctx(req));
+  res.json({ success: true, message: "Quote withdrawn", data });
 });
 
 export default router;

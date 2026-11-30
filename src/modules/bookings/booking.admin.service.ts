@@ -16,6 +16,7 @@ import { User } from "@/modules/users/user.model";
 import { Booking, type IStatusEvent } from "@/modules/bookings/booking.model";
 import { assertSchedule, lookupKey, transitionBooking } from "@/modules/bookings/booking.service";
 import type { AdminBookingsQuery, RescheduleInput } from "@/modules/bookings/booking.admin.schemas";
+import { closeQuotesForBooking } from "@/modules/quotes/quote.cleanup";
 
 const CUSTOMER_FIELDS = "fullName email phone avatar";
 
@@ -187,6 +188,7 @@ export async function cancelBookingByStaff(idOrRef: string, reason: string, ctx:
     set: { cancellation: { by: "admin", reason, at: new Date() } },
   });
   if (!updated) return explainFailure(key, "cancel");
+  await closeQuotesForBooking(updated._id);
 
   await logAudit(ctx, {
     action: "booking.cancelled",

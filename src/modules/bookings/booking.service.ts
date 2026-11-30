@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { Types, type ClientSession } from "mongoose";
 import {
   BOOKING_TRANSITIONS,
   CUSTOMER_CANCELLABLE,
@@ -19,6 +19,7 @@ import { ServiceCategory } from "@/modules/catalog/category.model";
 import { Service } from "@/modules/catalog/service.model";
 import { Booking, type IStatusEvent } from "@/modules/bookings/booking.model";
 import { nextSequence } from "@/modules/bookings/counter.model";
+import { closeQuotesForBooking } from "@/modules/quotes/quote.cleanup";
 import type { CreateBookingInput, ListBookingsQuery } from "@/modules/bookings/booking.schemas";
 
 const MAX_PENDING_REQUESTS = 10;
@@ -27,7 +28,7 @@ const MAX_DAYS_AHEAD = 60;
 const isDuplicateKey = (err: unknown) => (err as { code?: number } | null)?.code === 11000;
 
 // What a customer gets to see: no internal fields, and no names or ids of who made each change
-function present<T extends object>(doc: T) {
+export function present<T extends object>(doc: T) {
   const { __v, clientRequestId, statusHistory, ...rest } = doc as T & {
     __v?: number;
     clientRequestId?: string;
@@ -206,6 +207,8 @@ interface TransitionOptions {
   fromOnly?: readonly BookingStatus[];
   note?: string;
   set?: Record<string, unknown>;
+  // Lets the change be part of a larger all-or-nothing transaction
+  session?: ClientSession;
 }
 
 // The one place a booking's status changes. It is a single atomic update that only applies
@@ -214,7 +217,8 @@ interface TransitionOptions {
 export async function transitionBooking(
   filter: Record<string, unknown>,
   to: BookingStatus,
-  actor: { id: string; role: Role },
+  // null means the system made the change, for example when a quote expires
+  actor: { id: string; role: Role } | null,
   opts: TransitionOptions = {}
 ) {
   let allowedFrom = (Object.keys(BOOKING_TRANSITIONS) as BookingStatus[]).filter((from) =>
@@ -225,15 +229,14 @@ export async function transitionBooking(
   const event: IStatusEvent = {
     status: to,
     at: new Date(),
-    by: new Types.ObjectId(actor.id),
-    byRole: actor.role,
+    ...(actor ? { by: new Types.ObjectId(actor.id), byRole: actor.role } : {}),
     ...(opts.note ? { note: opts.note } : {}),
   };
 
   return Booking.findOneAndUpdate(
     { ...filter, status: { $in: allowedFrom } },
     { $set: { status: to, ...opts.set }, $push: { statusHistory: event } },
-    { new: true }
+    { new: true, session: opts.session }
   )
     .select("-__v -clientRequestId")
     .lean();
@@ -254,7 +257,10 @@ export async function cancelMyBooking(userId: string, idOrRef: string, reason?: 
     }
   );
 
-  if (updated) return present(updated);
+    if (updated) {
+    await closeQuotesForBooking(updated._id);
+    return present(updated);
+  }
 
   // Work out why nothing changed
   const current = await Booking.findOne({ ...key, customer: userId }).select("status").lean();
