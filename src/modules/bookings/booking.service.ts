@@ -51,13 +51,13 @@ function present<T extends object>(doc: T) {
 }
 
 // A booking can be found by its id or by its reference, for example SN-000123
-function lookupKey(idOrRef: string): Record<string, string> | null {
+export function lookupKey(idOrRef: string): Record<string, string> | null {
   if (OBJECT_ID.test(idOrRef)) return { _id: idOrRef };
   if (/^SN-\d{6,}$/i.test(idOrRef)) return { reference: idOrRef.toUpperCase() };
   return null;
 }
 
-function assertSchedule(date: string, window: BookingWindow) {
+export function assertSchedule(date: string, window: BookingWindow) {
   const now = lagosNow();
 
   if (date < now.date) {

@@ -1,0 +1,64 @@
+import { Router, type Request } from "express";
+import { authenticate } from "@/middleware/auth";
+import { staffOnly } from "@/middleware/authorize";
+import { validate } from "@/middleware/validate";
+import { ApiError } from "@/utils/ApiError";
+import type { AuditContext } from "@/modules/audit/audit.service";
+import {
+  adminBookingsQuerySchema,
+  reasonSchema,
+  rescheduleSchema,
+} from "@/modules/bookings/booking.admin.schemas";
+import * as bookings from "@/modules/bookings/booking.admin.service";
+
+const router = Router();
+
+// Administrators and dispatchers both manage bookings
+router.use(authenticate, staffOnly);
+
+const ctx = (req: Request): AuditContext => ({
+  actorId: req.auth!.userId,
+  actorRole: req.auth!.role,
+  ip: req.ip,
+  userAgent: req.get("user-agent"),
+});
+
+const refParam = (req: Request) => String(req.params.idOrRef);
+
+router.get("/stats", async (_req, res) => {
+  res.json({ success: true, data: await bookings.getBookingStats() });
+});
+
+router.get("/", async (req, res) => {
+  const parsed = adminBookingsQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    throw ApiError.badRequest("Invalid query", parsed.error.flatten().fieldErrors);
+  }
+  res.json({ success: true, data: await bookings.listBookings(parsed.data) });
+});
+
+router.get("/:idOrRef", async (req, res) => {
+  res.json({ success: true, data: await bookings.getBookingDetail(refParam(req)) });
+});
+
+router.post("/:idOrRef/approve", async (req, res) => {
+  const data = await bookings.approveBooking(refParam(req), ctx(req));
+  res.json({ success: true, message: "Request approved", data });
+});
+
+router.post("/:idOrRef/reject", validate(reasonSchema), async (req, res) => {
+  const data = await bookings.rejectBooking(refParam(req), req.body.reason, ctx(req));
+  res.json({ success: true, message: "Request rejected", data });
+});
+
+router.post("/:idOrRef/reschedule", validate(rescheduleSchema), async (req, res) => {
+  const data = await bookings.rescheduleBooking(refParam(req), req.body, ctx(req));
+  res.json({ success: true, message: "Booking rescheduled", data });
+});
+
+router.post("/:idOrRef/cancel", validate(reasonSchema), async (req, res) => {
+  const data = await bookings.cancelBookingByStaff(refParam(req), req.body.reason, ctx(req));
+  res.json({ success: true, message: "Booking cancelled", data });
+});
+
+export default router;

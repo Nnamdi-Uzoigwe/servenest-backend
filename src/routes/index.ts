@@ -9,6 +9,7 @@ import catalogPublicRoutes from "@/modules/catalog/catalog.public.routes";
 import catalogAdminRoutes from "@/modules/catalog/catalog.admin.routes";
 import addressRoutes from "@/modules/addresses/address.routes";
 import bookingRoutes from "@/modules/bookings/booking.routes";
+import bookingAdminRoutes from "@/modules/bookings/booking.admin.routes";
 import uploadRoutes from "@/modules/uploads/uploads.routes";
 import auditRoutes from "@/modules/audit/audit.routes";
 import devChecks from "@/routes/devChecks";
@@ -34,6 +35,7 @@ router.use("/bookings", bookingRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/admin/technicians", technicianAdminRoutes);
 router.use("/admin/catalog", catalogAdminRoutes);
+router.use("/admin/bookings", bookingAdminRoutes);
 router.use("/admin/audit-logs", auditRoutes);
 
 // Temporary guard checks, never exposed in production

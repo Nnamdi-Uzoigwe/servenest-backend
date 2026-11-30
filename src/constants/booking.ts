@@ -64,7 +64,7 @@ export const CUSTOMER_CANCELLABLE: readonly BookingStatus[] = [
 export const STATUS_PHRASES: Record<BookingStatus, string> = {
   pending_review: "waiting for review",
   awaiting_quotation: "waiting for a quote",
-  quote_sent: "waiting for your reply to a quote",
+  quote_sent: "waiting for a reply to the quote",
   awaiting_payment: "waiting for payment",
   confirmed: "confirmed",
   assigned: "assigned to a technician",
