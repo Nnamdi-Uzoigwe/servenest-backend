@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { WEEKDAYS } from "@/constants/enums";
+import { MAX_REFERENCES, MIN_REFERENCES } from "@/constants/trust";
+import { referenceSchema } from "@/modules/technicians/reference.schemas";
 
 const email = z.string().trim().toLowerCase().email("Enter a valid email address");
 
@@ -42,8 +44,14 @@ export const registerTechnicianSchema = registerCustomerSchema.extend({
         .object({ day: z.enum(WEEKDAYS), startTime: time, endTime: time })
         .refine((s) => s.startTime < s.endTime, "End time must be after start time")
     )
-    .max(14)
+        .max(14)
     .default([]),
+  // Technicians add their references in the app. Older versions of the app send none.
+  references: z
+    .array(referenceSchema)
+    .min(MIN_REFERENCES, `Add at least ${MIN_REFERENCES} references`)
+    .max(MAX_REFERENCES, `You can add up to ${MAX_REFERENCES} references`)
+    .optional(),
 });
 
 export const loginSchema = z.object({

@@ -22,7 +22,12 @@ export async function list(req: Request, res: Response) {
   if (!parsed.success) {
     throw ApiError.badRequest("Invalid query", parsed.error.flatten().fieldErrors);
   }
-  res.json({ success: true, data: await service.listTechnicians(parsed.data) });
+
+  const data = await service.listTechnicians(parsed.data);
+  res.json({
+    success: true,
+    data: { ...data, items: data.items.map((item) => service.redactForRole(item, req.auth!.role)) },
+  });
 }
 
 export async function stats(_req: Request, res: Response) {
@@ -30,7 +35,8 @@ export async function stats(_req: Request, res: Response) {
 }
 
 export async function getOne(req: Request, res: Response) {
-  res.json({ success: true, data: await service.getTechnician(idParam(req)) });
+  const data = await service.getTechnician(idParam(req));
+  res.json({ success: true, data: service.redactForRole(data, req.auth!.role) });
 }
 
 export async function approve(req: Request, res: Response) {
@@ -39,7 +45,7 @@ export async function approve(req: Request, res: Response) {
 }
 
 export async function reject(req: Request, res: Response) {
-  const data = await service.rejectTechnician(idParam(req), req.body.reason, ctx(req));
+  const data = await service.rejectTechnician(idParam(req), req.body, ctx(req));
   res.json({ success: true, message: "Technician rejected", data });
 }
 
@@ -51,4 +57,14 @@ export async function suspend(req: Request, res: Response) {
 export async function reactivate(req: Request, res: Response) {
   const data = await service.reactivateTechnician(idParam(req), ctx(req));
   res.json({ success: true, message: "Technician reactivated", data });
+}
+
+export async function checkReference(req: Request, res: Response) {
+  const data = await service.recordReferenceCheck(
+    idParam(req),
+    String(req.params.refId),
+    req.body,
+    ctx(req)
+  );
+  res.json({ success: true, message: "Reference updated", data });
 }

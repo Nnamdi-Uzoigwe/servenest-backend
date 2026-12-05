@@ -13,6 +13,7 @@ import { sendPasswordResetCode, sendVerificationCode } from "@/services/email.se
 import { User, type UserDocument } from "@/modules/users/user.model";
 import { CustomerProfile } from "@/modules/customers/customerProfile.model";
 import { TechnicianProfile } from "@/modules/technicians/technicianProfile.model";
+import { validateReferences } from "@/modules/technicians/reference.service";
 import type {
   LoginInput,
   RegisterCustomerInput,
@@ -62,7 +63,7 @@ async function issueTokens(userId: Types.ObjectId, meta: ClientMeta) {
 async function getTechnicianSummary(user: { _id: Types.ObjectId; role: string }) {
   if (user.role !== "technician") return null;
   return TechnicianProfile.findOne({ user: user._id })
-    .select("approvalStatus rejectionReason suspensionReason isAvailable")
+    .select("approvalStatus rejectionReason rejectionReasons suspensionReason isAvailable")
     .lean();
 }
 
@@ -124,6 +125,14 @@ export async function registerCustomer(input: RegisterCustomerInput, meta: Clien
 export async function registerTechnician(input: RegisterTechnicianInput, meta: ClientMeta) {
   await assertUnique(input.email, input.phone);
 
+  // Checked before the account is created, so a mistake here leaves nothing behind
+  const references = input.references
+    ? validateReferences(input.references, input.phone).map((r) => ({
+        ...r,
+        outcome: "pending" as const,
+      }))
+    : [];
+
   const user = await User.create({
     fullName: input.fullName,
     email: input.email,
@@ -141,6 +150,7 @@ export async function registerTechnician(input: RegisterTechnicianInput, meta: C
       specializations: input.specializations,
       workingLocations: input.workingLocations,
       weeklyAvailability: input.weeklyAvailability,
+      references,
     });
   } catch (err) {
     await User.deleteOne({ _id: user._id });

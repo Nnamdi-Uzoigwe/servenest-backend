@@ -3,6 +3,7 @@ import { authenticate } from "@/middleware/auth";
 import { technicianOnly } from "@/middleware/authorize";
 import { validate } from "@/middleware/validate";
 import type { AuditContext } from "@/modules/audit/audit.service";
+import { setReferencesSchema } from "@/modules/technicians/reference.schemas";
 import {
   addDocumentSchema,
   resubmitSchema,
@@ -29,6 +30,11 @@ router.get("/me", async (req, res) => {
 router.patch("/me", validate(updateTechnicianSchema), async (req, res) => {
   const profile = await service.updateMyProfile(req.auth!.userId, req.body);
   res.json({ success: true, message: "Application updated", data: profile });
+});
+
+router.put("/me/references", validate(setReferencesSchema), async (req, res) => {
+  const references = await service.setReferences(req.auth!.userId, req.body.references);
+  res.json({ success: true, message: "References saved", data: { references } });
 });
 
 router.post("/me/resubmit", validate(resubmitSchema), async (req, res) => {

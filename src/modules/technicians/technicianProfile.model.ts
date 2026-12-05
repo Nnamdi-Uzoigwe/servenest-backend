@@ -7,6 +7,15 @@ import {
   type TechnicianApprovalStatus,
   type Weekday,
 } from "@/constants/enums";
+import {
+  MAX_REFERENCES,
+  REFERENCE_OUTCOMES,
+  REFERENCE_RELATIONSHIPS,
+  REJECTION_REASON_CODES,
+  type ReferenceOutcome,
+  type ReferenceRelationship,
+  type RejectionReasonCode,
+} from "@/constants/trust";
 
 export interface ITechnicianDocument {
   _id?: Types.ObjectId;
@@ -28,6 +37,26 @@ export interface IAvailabilitySlot {
   endTime: string; // "17:00"
 }
 
+// Someone who can vouch for the technician. Staff call them and record the result.
+export interface IReference {
+  _id: Types.ObjectId;
+  name: string;
+  phone: string;
+  relationship: ReferenceRelationship;
+  outcome: ReferenceOutcome;
+  // Internal, never shown to the technician
+  note?: string;
+  checkedBy?: Types.ObjectId;
+  checkedAt?: Date;
+}
+
+// What was checked when the technician was approved
+export interface IVerification {
+  idReviewed?: boolean;
+  verifiedAt?: Date;
+  verifiedBy?: Types.ObjectId;
+}
+
 export interface ITechnicianProfile {
   _id: Types.ObjectId;
   user: Types.ObjectId;
@@ -40,9 +69,14 @@ export interface ITechnicianProfile {
   weeklyAvailability: IAvailabilitySlot[];
   isAvailable: boolean;
   documents: ITechnicianDocument[];
+  references: IReference[];
   approvalStatus: TechnicianApprovalStatus;
+  // The readable message the technician sees
   rejectionReason?: string;
+  // The ticked reasons, so the app can point at exactly what to fix
+  rejectionReasons: RejectionReasonCode[];
   suspensionReason?: string;
+  verification?: IVerification;
   reviewedBy?: Types.ObjectId;
   reviewedAt?: Date;
   ratingAverage: number;
@@ -61,6 +95,19 @@ const documentSchema = new Schema<ITechnicianDocument>(
     url: { type: String, required: true },
     publicId: { type: String, required: true },
     uploadedAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
+const referenceSchema = new Schema<IReference>(
+  {
+    name: { type: String, required: true, trim: true, maxlength: 80 },
+    phone: { type: String, required: true, trim: true },
+    relationship: { type: String, enum: REFERENCE_RELATIONSHIPS, required: true },
+    outcome: { type: String, enum: REFERENCE_OUTCOMES, default: "pending" },
+    note: { type: String, maxlength: 300 },
+    checkedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    checkedAt: Date,
   },
   { _id: true }
 );
@@ -94,6 +141,14 @@ const technicianProfileSchema = new Schema<ITechnicianProfile>(
     weeklyAvailability: { type: [slotSchema], default: [] },
     isAvailable: { type: Boolean, default: false },
     documents: { type: [documentSchema], default: [] },
+    references: {
+      type: [referenceSchema],
+      default: [],
+      validate: {
+        validator: (v: unknown[]) => v.length <= MAX_REFERENCES,
+        message: `At most ${MAX_REFERENCES} references`,
+      },
+    },
     approvalStatus: {
       type: String,
       enum: TECHNICIAN_APPROVAL_STATUSES,
@@ -101,7 +156,13 @@ const technicianProfileSchema = new Schema<ITechnicianProfile>(
       index: true,
     },
     rejectionReason: String,
+    rejectionReasons: { type: [{ type: String, enum: REJECTION_REASON_CODES }], default: [] },
     suspensionReason: String,
+    verification: {
+      idReviewed: Boolean,
+      verifiedAt: Date,
+      verifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    },
     reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
     reviewedAt: Date,
     ratingAverage: { type: Number, default: 0, min: 0, max: 5 },
