@@ -100,7 +100,7 @@ export async function setReferences(userId: string, input: ReferenceInput[]) {
     );
   }
 
-  const merged = mergeReferences(profile.references, cleaned);
+    const merged = mergeReferences(profile.references ?? [], cleaned);
 
   // Only applies if nothing changed since it was read, for example staff recording a call
   const updated = await TechnicianProfile.findOneAndUpdate(

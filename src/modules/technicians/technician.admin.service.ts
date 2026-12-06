@@ -208,8 +208,7 @@ async function explainApprovalMiss(id: string): Promise<void> {
   if (!profile.documents.some((d) => d.type === "id_card")) {
     throw ApiError.conflict("This technician has not uploaded a government ID yet");
   }
-
-  const vouched = profile.references.filter((r) => r.outcome === "vouched").length;
+  const vouched = (profile.references ?? []).filter((r) => r.outcome === "vouched").length;
   if (vouched < MIN_REFERENCES) {
     throw ApiError.conflict(
       `Two references must be reached and recorded as vouching. ${vouched} of ${MIN_REFERENCES} so far.`
@@ -321,7 +320,7 @@ export async function recordReferenceCheck(
       .select("approvalStatus references._id")
       .lean();
     if (!profile) throw ApiError.notFound("Technician not found");
-    if (!profile.references.some((r) => String(r._id) === referenceId)) {
+    if (!(profile.references ?? []).some((r) => String(r._id) === referenceId)) {
       throw ApiError.notFound("Reference not found");
     }
     throw ApiError.conflict(

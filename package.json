@@ -11,6 +11,7 @@
     "seed:catalog": "tsx src/scripts/seedCatalog.ts",
     "quotes:sweep": "tsx src/scripts/sweepQuotes.ts",
     "seed:images": "tsx src/scripts/seedImages.ts",
+    "backfill:trust": "tsx src/scripts/backfillTrust.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
