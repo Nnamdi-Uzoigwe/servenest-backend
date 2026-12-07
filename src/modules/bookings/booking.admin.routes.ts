@@ -1,6 +1,6 @@
 import { Router, type Request } from "express";
 import { authenticate } from "@/middleware/auth";
-import { staffOnly } from "@/middleware/authorize";
+import { adminOnly, staffOnly } from "@/middleware/authorize";
 import { validate } from "@/middleware/validate";
 import { ApiError } from "@/utils/ApiError";
 import type { AuditContext } from "@/modules/audit/audit.service";
@@ -10,6 +10,13 @@ import {
   rescheduleSchema,
 } from "@/modules/bookings/booking.admin.schemas";
 import * as bookings from "@/modules/bookings/booking.admin.service";
+import {
+  assignSchema,
+  candidatesQuerySchema,
+  reasonOnlySchema,
+  reassignSchema,
+} from "@/modules/dispatch/dispatch.schemas";
+import * as dispatch from "@/modules/dispatch/dispatch.service";
 import { createQuoteSchema } from "@/modules/quotes/quote.schemas";
 import * as quotes from "@/modules/quotes/quote.service";
 
@@ -77,6 +84,37 @@ router.post("/:idOrRef/quotes", validate(createQuoteSchema), async (req, res) =>
 router.post("/:idOrRef/quotes/current/withdraw", validate(reasonSchema), async (req, res) => {
   const data = await quotes.withdrawCurrentQuote(refParam(req), req.body.reason, ctx(req));
   res.json({ success: true, message: "Quote withdrawn", data });
+});
+
+// Dispatch
+
+router.get("/:idOrRef/candidates", async (req, res) => {
+  const parsed = candidatesQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    throw ApiError.badRequest("Invalid query", parsed.error.flatten().fieldErrors);
+  }
+  res.json({ success: true, data: await dispatch.listCandidates(refParam(req), parsed.data.q) });
+});
+
+router.post("/:idOrRef/assign", validate(assignSchema), async (req, res) => {
+  const data = await dispatch.assignBooking(refParam(req), req.body, ctx(req));
+  res.json({ success: true, message: "Technician assigned", data });
+});
+
+router.post("/:idOrRef/reassign", validate(reassignSchema), async (req, res) => {
+  const data = await dispatch.reassignBooking(refParam(req), req.body, ctx(req));
+  res.json({ success: true, message: "Technician changed", data });
+});
+
+router.post("/:idOrRef/unassign", validate(reasonOnlySchema), async (req, res) => {
+  const data = await dispatch.unassignBooking(refParam(req), req.body.reason, ctx(req));
+  res.json({ success: true, message: "Technician removed", data });
+});
+
+// Administrators only: confirms a booking that was paid another way, until online payment exists
+router.post("/:idOrRef/confirm-manually", adminOnly, validate(reasonOnlySchema), async (req, res) => {
+  const data = await dispatch.confirmBookingManually(refParam(req), req.body.reason, ctx(req));
+  res.json({ success: true, message: "Booking confirmed", data });
 });
 
 export default router;

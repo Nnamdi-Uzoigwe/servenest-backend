@@ -1,4 +1,4 @@
-import { Types, type ClientSession } from "mongoose";
+import { Types, type ClientSession, type UpdateQuery } from "mongoose";
 import {
   BOOKING_TRANSITIONS,
   CUSTOMER_CANCELLABLE,
@@ -17,25 +17,48 @@ import { SavedAddress } from "@/modules/addresses/address.model";
 import { OBJECT_ID } from "@/modules/catalog/catalog.schemas";
 import { ServiceCategory } from "@/modules/catalog/category.model";
 import { Service } from "@/modules/catalog/service.model";
-import { Booking, type IStatusEvent } from "@/modules/bookings/booking.model";
+import { Booking, type IBooking, type IStatusEvent } from "@/modules/bookings/booking.model";
 import { nextSequence } from "@/modules/bookings/counter.model";
-import { closeQuotesForBooking } from "@/modules/quotes/quote.cleanup";
 import type { CreateBookingInput, ListBookingsQuery } from "@/modules/bookings/booking.schemas";
+import { closeQuotesForBooking } from "@/modules/quotes/quote.cleanup";
 
 const MAX_PENDING_REQUESTS = 10;
 const MAX_DAYS_AHEAD = 60;
 
 const isDuplicateKey = (err: unknown) => (err as { code?: number } | null)?.code === 11000;
 
-// What a customer gets to see: no internal fields, and no names or ids of who made each change
+// What a customer gets to see: no internal fields, no technician ids, and no names of who made each change
 export function present<T extends object>(doc: T) {
-  const { __v, clientRequestId, statusHistory, ...rest } = doc as T & {
+  const {
+    __v,
+    clientRequestId,
+    statusHistory,
+    assignmentHistory,
+    assignedBy,
+    technicianUser,
+    technician,
+    holdsSlot,
+    manualConfirmation,
+    ...rest
+  } = doc as T & {
     __v?: number;
     clientRequestId?: string;
     statusHistory?: IStatusEvent[];
+    assignmentHistory?: unknown;
+    assignedBy?: unknown;
+    technicianUser?: unknown;
+    technician?: unknown;
+    holdsSlot?: unknown;
+    manualConfirmation?: unknown;
   };
   void __v;
   void clientRequestId;
+  void assignmentHistory;
+  void assignedBy;
+  void technicianUser;
+  void technician;
+  void holdsSlot;
+  void manualConfirmation;
 
   return {
     ...rest,
@@ -166,6 +189,9 @@ export async function createBooking(userId: string, input: CreateBookingInput) {
 
 // Reading
 
+const LIST_SELECT =
+  "-__v -clientRequestId -statusHistory -assignmentHistory -assignedBy -technicianUser -technician -holdsSlot -manualConfirmation";
+
 export async function listMyBookings(userId: string, q: ListBookingsQuery) {
   const filter: Record<string, unknown> = { customer: userId };
   if (q.status) filter.status = q.status;
@@ -177,7 +203,7 @@ export async function listMyBookings(userId: string, q: ListBookingsQuery) {
       .sort({ createdAt: -1, _id: -1 })
       .skip((q.page - 1) * q.limit)
       .limit(q.limit)
-      .select("-__v -clientRequestId -statusHistory")
+      .select(LIST_SELECT)
       .lean(),
     Booking.countDocuments(filter),
   ]);
@@ -207,6 +233,9 @@ interface TransitionOptions {
   fromOnly?: readonly BookingStatus[];
   note?: string;
   set?: Record<string, unknown>;
+  unset?: Record<string, 1>;
+  // Extra entries to append to arrays on the booking, for example the assignment log
+  push?: Record<string, unknown>;
   // Lets the change be part of a larger all-or-nothing transaction
   session?: ClientSession;
 }
@@ -233,11 +262,19 @@ export async function transitionBooking(
     ...(opts.note ? { note: opts.note } : {}),
   };
 
-  return Booking.findOneAndUpdate(
-    { ...filter, status: { $in: allowedFrom } },
-    { $set: { status: to, ...opts.set }, $push: { statusHistory: event } },
-    { new: true, session: opts.session }
-  )
+  // A cancelled booking gives its technician's time slot back
+  const unset: Record<string, 1> = { ...opts.unset, ...(to === "cancelled" ? { holdsSlot: 1 } : {}) };
+
+  const update = {
+    $set: { status: to, ...opts.set },
+    $push: { statusHistory: event, ...opts.push },
+    ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
+  } as unknown as UpdateQuery<IBooking>;
+
+  return Booking.findOneAndUpdate({ ...filter, status: { $in: allowedFrom } }, update, {
+    new: true,
+    session: opts.session,
+  })
     .select("-__v -clientRequestId")
     .lean();
 }
@@ -257,7 +294,7 @@ export async function cancelMyBooking(userId: string, idOrRef: string, reason?: 
     }
   );
 
-    if (updated) {
+  if (updated) {
     await closeQuotesForBooking(updated._id);
     return present(updated);
   }

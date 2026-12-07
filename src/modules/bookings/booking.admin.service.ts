@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { Types, type PopulateOptions } from "mongoose";
 import {
   BOOKING_STATUSES,
   HISTORY_STATUSES,
@@ -19,6 +19,13 @@ import type { AdminBookingsQuery, RescheduleInput } from "@/modules/bookings/boo
 import { closeQuotesForBooking } from "@/modules/quotes/quote.cleanup";
 
 const CUSTOMER_FIELDS = "fullName email phone avatar";
+
+// The assigned technician, and the person behind their profile
+const TECHNICIAN_POPULATE: PopulateOptions = {
+  path: "technician",
+  select: "user ratingAverage completedJobsCount yearsOfExperience",
+  populate: { path: "user", select: "fullName email phone avatar" },
+};
 
 // Until a technician is assigned, a job can move to another day. Phase 3 adds a conflict
 // check for assigned jobs, since moving those can clash with the technician's other work.
@@ -103,7 +110,8 @@ export async function listBookings(q: AdminBookingsQuery) {
       .skip((q.page - 1) * q.limit)
       .limit(q.limit)
       .populate("customer", CUSTOMER_FIELDS)
-      .select("-__v -clientRequestId -statusHistory")
+      .populate(TECHNICIAN_POPULATE)
+      .select("-__v -clientRequestId -statusHistory -assignmentHistory")
       .lean(),
     Booking.countDocuments(filter),
   ]);
@@ -131,6 +139,18 @@ export async function getBookingDetail(idOrRef: string) {
   const booking = await Booking.findOne(key)
     .populate("customer", `${CUSTOMER_FIELDS} isEmailVerified status createdAt`)
     .populate("statusHistory.by", "fullName role")
+    .populate(TECHNICIAN_POPULATE)
+    .populate("assignmentHistory.by", "fullName role")
+    .populate({
+      path: "assignmentHistory.technician",
+      select: "user",
+      populate: { path: "user", select: "fullName" },
+    })
+    .populate({
+      path: "assignmentHistory.previousTechnician",
+      select: "user",
+      populate: { path: "user", select: "fullName" },
+    })
     .select("-__v -clientRequestId")
     .lean();
 
@@ -234,22 +254,35 @@ export async function rescheduleBooking(idOrRef: string, input: RescheduleInput,
     note,
   };
 
-  // Only applies if nothing changed since it was read: same status, same date, same window
-  const updated = await Booking.findOneAndUpdate(
-    {
-      ...key,
-      status: before.status,
-      preferredDate: before.preferredDate,
-      preferredWindow: before.preferredWindow,
-    },
-    {
-      $set: { preferredDate: input.preferredDate, preferredWindow: input.preferredWindow },
-      $push: { statusHistory: event },
-    },
-    { new: true }
-  )
-    .select("_id reference")
-    .lean();
+    const run = () =>
+    Booking.findOneAndUpdate(
+      {
+        ...key,
+        status: before.status,
+        preferredDate: before.preferredDate,
+        preferredWindow: before.preferredWindow,
+      },
+      {
+        $set: { preferredDate: input.preferredDate, preferredWindow: input.preferredWindow },
+        $push: { statusHistory: event },
+      },
+      { new: true }
+    )
+      .select("_id reference")
+      .lean();
+
+  let updated;
+  try {
+    updated = await run();
+  } catch (err) {
+    // The assigned technician already holds that date and window on another booking
+    if ((err as { code?: number } | null)?.code === 11000) {
+      throw ApiError.conflict(
+        "The assigned technician already has a job in that time window. Reassign or unassign first."
+      );
+    }
+    throw err;
+  }
 
   if (!updated) {
     throw ApiError.conflict("This booking just changed. Reload it and try again.");

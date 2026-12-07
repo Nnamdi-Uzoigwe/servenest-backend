@@ -2,8 +2,10 @@ import { Schema, model, type Types } from "mongoose";
 import {
   BOOKING_STATUSES,
   BOOKING_WINDOWS,
+  JOB_STAGES,
   type BookingStatus,
   type BookingWindow,
+  type JobStage,
 } from "@/constants/booking";
 import { ROLES, type Role } from "@/constants/enums";
 
@@ -45,6 +47,29 @@ export interface IBookingCancellation {
   at: Date;
 }
 
+export type AssignmentEventType = "assigned" | "reassigned" | "unassigned" | "declined";
+
+// Staff only. Customers never receive this log.
+export interface IAssignmentEvent {
+  type: AssignmentEventType;
+  technician: Types.ObjectId;
+  previousTechnician?: Types.ObjectId;
+  by?: Types.ObjectId;
+  byRole?: Role;
+  at: Date;
+  // Why it was reassigned, unassigned or declined
+  note?: string;
+  // Why a technician outside the job's service, area or hours was chosen anyway
+  override?: string;
+}
+
+// Set when staff confirm a booking without online payment
+export interface IManualConfirmation {
+  reason: string;
+  by: Types.ObjectId;
+  at: Date;
+}
+
 export interface IBooking {
   _id: Types.ObjectId;
   // Readable number, for example SN-000123
@@ -63,6 +88,18 @@ export interface IBooking {
   statusHistory: IStatusEvent[];
   rejectionReason?: string;
   cancellation?: IBookingCancellation;
+
+  // Dispatch
+  technician?: Types.ObjectId;
+  technicianUser?: Types.ObjectId;
+  assignedAt?: Date;
+  assignedBy?: Types.ObjectId;
+  assignmentHistory: IAssignmentEvent[];
+  // True while a technician holds this date and time window. Backs the no double booking rule.
+  holdsSlot?: boolean;
+  jobStage?: JobStage;
+  manualConfirmation?: IManualConfirmation;
+
   // Sent by the app so a retry returns the same booking instead of creating a second one
   clientRequestId?: string;
   createdAt: Date;
@@ -115,6 +152,29 @@ const cancellationSchema = new Schema<IBookingCancellation>(
   { _id: false }
 );
 
+const assignmentEventSchema = new Schema<IAssignmentEvent>(
+  {
+    type: { type: String, enum: ["assigned", "reassigned", "unassigned", "declined"], required: true },
+    technician: { type: Schema.Types.ObjectId, ref: "TechnicianProfile", required: true },
+    previousTechnician: { type: Schema.Types.ObjectId, ref: "TechnicianProfile" },
+    by: { type: Schema.Types.ObjectId, ref: "User" },
+    byRole: { type: String, enum: ROLES },
+    at: { type: Date, required: true },
+    note: { type: String, maxlength: 300 },
+    override: { type: String, maxlength: 300 },
+  },
+  { _id: false }
+);
+
+const manualConfirmationSchema = new Schema<IManualConfirmation>(
+  {
+    reason: { type: String, required: true, maxlength: 300 },
+    by: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    at: { type: Date, required: true },
+  },
+  { _id: false }
+);
+
 const bookingSchema = new Schema<IBooking>(
   {
     reference: { type: String, required: true, unique: true },
@@ -131,6 +191,16 @@ const bookingSchema = new Schema<IBooking>(
     statusHistory: { type: [eventSchema], default: [] },
     rejectionReason: { type: String, maxlength: 500 },
     cancellation: cancellationSchema,
+
+    technician: { type: Schema.Types.ObjectId, ref: "TechnicianProfile" },
+    technicianUser: { type: Schema.Types.ObjectId, ref: "User" },
+    assignedAt: Date,
+    assignedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    assignmentHistory: { type: [assignmentEventSchema], default: [] },
+    holdsSlot: Boolean,
+    jobStage: { type: String, enum: JOB_STAGES },
+    manualConfirmation: manualConfirmationSchema,
+
     clientRequestId: { type: String, minlength: 8, maxlength: 64 },
   },
   { timestamps: true }
@@ -140,10 +210,18 @@ bookingSchema.index({ customer: 1, createdAt: -1 });
 bookingSchema.index({ customer: 1, status: 1 });
 // The admin queue: oldest waiting first
 bookingSchema.index({ status: 1, createdAt: 1 });
+bookingSchema.index({ status: 1, preferredDate: 1 });
 bookingSchema.index({ preferredDate: 1 });
+bookingSchema.index({ technician: 1, status: 1 });
 bookingSchema.index(
   { customer: 1, clientRequestId: 1 },
   { unique: true, partialFilterExpression: { clientRequestId: { $type: "string" } } }
+);
+// A technician can hold only one job per date and time window. The database refuses a second one,
+// so two dispatchers assigning at the same moment can never double book.
+bookingSchema.index(
+  { technician: 1, preferredDate: 1, preferredWindow: 1 },
+  { unique: true, partialFilterExpression: { holdsSlot: true } }
 );
 
 export const Booking = model<IBooking>("Booking", bookingSchema);

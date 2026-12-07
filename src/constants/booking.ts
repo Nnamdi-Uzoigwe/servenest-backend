@@ -73,3 +73,13 @@ export const STATUS_PHRASES: Record<BookingStatus, string> = {
   cancelled: "cancelled",
   rejected: "declined",
 };
+
+export const JOB_STAGES = [
+  "assigned",
+  "accepted",
+  "on_the_way",
+  "arrived",
+  "in_progress",
+  "completed",
+] as const;
+export type JobStage = (typeof JOB_STAGES)[number];
