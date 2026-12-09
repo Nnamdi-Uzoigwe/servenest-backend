@@ -21,6 +21,13 @@ import { Booking, type IBooking, type IStatusEvent } from "@/modules/bookings/bo
 import { nextSequence } from "@/modules/bookings/counter.model";
 import type { CreateBookingInput, ListBookingsQuery } from "@/modules/bookings/booking.schemas";
 import { closeQuotesForBooking } from "@/modules/quotes/quote.cleanup";
+import {
+  DETAIL_TECHNICIAN,
+  LIST_TECHNICIAN,
+  TECHNICIAN_VISIBLE,
+  customerTechnician,
+  type PopulatedTechnician,
+} from "@/modules/bookings/booking.technician";
 
 const MAX_PENDING_REQUESTS = 10;
 const MAX_DAYS_AHEAD = 60;
@@ -190,7 +197,7 @@ export async function createBooking(userId: string, input: CreateBookingInput) {
 // Reading
 
 const LIST_SELECT =
-  "-__v -clientRequestId -statusHistory -assignmentHistory -assignedBy -technicianUser -technician -holdsSlot -manualConfirmation";
+  "-__v -clientRequestId -statusHistory -assignmentHistory -assignedBy -technicianUser -holdsSlot -manualConfirmation";
 
 export async function listMyBookings(userId: string, q: ListBookingsQuery) {
   const filter: Record<string, unknown> = { customer: userId };
@@ -198,15 +205,24 @@ export async function listMyBookings(userId: string, q: ListBookingsQuery) {
   else if (q.group === "open") filter.status = { $in: OPEN_STATUSES };
   else if (q.group === "history") filter.status = { $in: HISTORY_STATUSES };
 
-  const [items, total] = await Promise.all([
+  const [rows, total] = await Promise.all([
     Booking.find(filter)
       .sort({ createdAt: -1, _id: -1 })
       .skip((q.page - 1) * q.limit)
       .limit(q.limit)
       .select(LIST_SELECT)
+      .populate(LIST_TECHNICIAN)
       .lean(),
     Booking.countDocuments(filter),
   ]);
+
+  // The list only needs the technician's name, never their id
+  const items = rows.map(({ technician, ...rest }) => {
+    const name = TECHNICIAN_VISIBLE.includes(rest.status)
+      ? (technician as unknown as PopulatedTechnician | null)?.user?.fullName
+      : undefined;
+    return name ? { ...rest, technicianName: name } : rest;
+  });
 
   return {
     items,
@@ -220,10 +236,19 @@ export async function getMyBooking(userId: string, idOrRef: string) {
 
   // The customer filter is what keeps one customer out of another's bookings.
   // A booking that is not theirs looks exactly like one that does not exist.
-  const booking = await Booking.findOne({ ...key, customer: userId }).select("-__v -clientRequestId").lean();
+  const booking = await Booking.findOne({ ...key, customer: userId })
+    .populate(DETAIL_TECHNICIAN)
+    .select("-__v -clientRequestId")
+    .lean();
   if (!booking) throw ApiError.notFound("Booking not found");
 
-  return present(booking);
+  const technician = customerTechnician(
+    booking.technician as unknown as PopulatedTechnician | null,
+    booking
+  );
+
+  // present() removes the raw technician, so only the safe card below reaches the customer
+  return { ...present(booking), ...(technician ? { assignedTechnician: technician } : {}) };
 }
 
 // Changing status
