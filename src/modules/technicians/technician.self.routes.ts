@@ -4,6 +4,7 @@ import { technicianOnly } from "@/middleware/authorize";
 import { validate } from "@/middleware/validate";
 import type { AuditContext } from "@/modules/audit/audit.service";
 import { setReferencesSchema } from "@/modules/technicians/reference.schemas";
+import { z } from "zod";
 import {
   addDocumentSchema,
   resubmitSchema,
@@ -31,6 +32,15 @@ router.patch("/me", validate(updateTechnicianSchema), async (req, res) => {
   const profile = await service.updateMyProfile(req.auth!.userId, req.body);
   res.json({ success: true, message: "Application updated", data: profile });
 });
+
+router.patch(
+  "/me/availability",
+  validate(z.object({ isAvailable: z.boolean() })),
+  async (req, res) => {
+    const data = await service.setAvailability(req.auth!.userId, req.body.isAvailable);
+    res.json({ success: true, data });
+  }
+);
 
 router.put("/me/references", validate(setReferencesSchema), async (req, res) => {
   const references = await service.setReferences(req.auth!.userId, req.body.references);

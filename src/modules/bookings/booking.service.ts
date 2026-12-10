@@ -35,50 +35,35 @@ const MAX_DAYS_AHEAD = 60;
 const isDuplicateKey = (err: unknown) => (err as { code?: number } | null)?.code === 11000;
 
 // What a customer gets to see: no internal fields, no technician ids, and no names of who made each change
-export function present<T extends object>(doc: T) {
-  const {
-    __v,
-    clientRequestId,
-    statusHistory,
-    assignmentHistory,
-    assignedBy,
-    technicianUser,
-    technician,
-    holdsSlot,
-    manualConfirmation,
-    ...rest
-  } = doc as T & {
-    __v?: number;
-    clientRequestId?: string;
-    statusHistory?: IStatusEvent[];
-    assignmentHistory?: unknown;
-    assignedBy?: unknown;
-    technicianUser?: unknown;
-    technician?: unknown;
-    holdsSlot?: unknown;
-    manualConfirmation?: unknown;
-  };
-  void __v;
-  void clientRequestId;
-  void assignmentHistory;
-  void assignedBy;
-  void technicianUser;
-  void technician;
-  void holdsSlot;
-  void manualConfirmation;
+// Everything a customer must never receive: staff logs, technician ids, and the technician's own notes and photos
+const CUSTOMER_HIDDEN = [
+  "__v",
+  "clientRequestId",
+  "assignmentHistory",
+  "assignedBy",
+  "technicianUser",
+  "technician",
+  "holdsSlot",
+  "manualConfirmation",
+  "job",
+  "jobIssueOpen",
+] as const;
 
-  return {
-    ...rest,
-    ...(statusHistory
-      ? {
-          statusHistory: statusHistory.map(({ status, at, note }) => ({
-            status,
-            at,
-            ...(note ? { note } : {}),
-          })),
-        }
-      : {}),
-  };
+// What a customer gets to see: no internal fields, and no names of who made each change
+export function present<T extends object>(doc: T): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...(doc as unknown as Record<string, unknown>) };
+  for (const field of CUSTOMER_HIDDEN) delete copy[field];
+
+  const history = (doc as { statusHistory?: IStatusEvent[] }).statusHistory;
+  if (history) {
+    copy.statusHistory = history.map(({ status, at, note }) => ({
+      status,
+      at,
+      ...(note ? { note } : {}),
+    }));
+  }
+
+  return copy;
 }
 
 // A booking can be found by its id or by its reference, for example SN-000123
@@ -197,7 +182,7 @@ export async function createBooking(userId: string, input: CreateBookingInput) {
 // Reading
 
 const LIST_SELECT =
-  "-__v -clientRequestId -statusHistory -assignmentHistory -assignedBy -technicianUser -holdsSlot -manualConfirmation";
+  "-__v -clientRequestId -statusHistory -assignmentHistory -assignedBy -technicianUser -holdsSlot -manualConfirmation -job -jobIssueOpen";
 
 export async function listMyBookings(userId: string, q: ListBookingsQuery) {
   const filter: Record<string, unknown> = { customer: userId };

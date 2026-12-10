@@ -174,3 +174,22 @@ export async function removeDocument(userId: string, docId: string) {
   const updated = await TechnicianProfile.findById(before._id).select("documents").lean();
   return updated?.documents ?? [];
 }
+
+// Approved technicians switch themselves on and off. Dispatch warns staff about anyone who is off.
+export async function setAvailability(userId: string, isAvailable: boolean) {
+  const profile = await TechnicianProfile.findOneAndUpdate(
+    { user: userId, approvalStatus: "approved" },
+    { $set: { isAvailable } },
+    { new: true }
+  )
+    .select("isAvailable")
+    .lean();
+
+  if (!profile) {
+    const exists = await TechnicianProfile.exists({ user: userId });
+    if (!exists) throw ApiError.notFound("Technician profile not found");
+    throw ApiError.conflict("Only approved technicians can change this");
+  }
+
+  return { isAvailable: profile.isAvailable };
+}

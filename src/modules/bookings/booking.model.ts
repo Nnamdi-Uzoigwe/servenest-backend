@@ -2,9 +2,11 @@ import { Schema, model, type Types } from "mongoose";
 import {
   BOOKING_STATUSES,
   BOOKING_WINDOWS,
+  JOB_PHOTO_KINDS,
   JOB_STAGES,
   type BookingStatus,
   type BookingWindow,
+  type JobPhotoKind,
   type JobStage,
 } from "@/constants/booking";
 import { ROLES, type Role } from "@/constants/enums";
@@ -70,6 +72,44 @@ export interface IManualConfirmation {
   at: Date;
 }
 
+export interface IJobPhoto {
+  _id: Types.ObjectId;
+  kind: JobPhotoKind;
+  url: string;
+  publicId: string;
+  at: Date;
+}
+
+export interface IJobNote {
+  _id: Types.ObjectId;
+  text: string;
+  at: Date;
+}
+
+// "More is needed" or "something is wrong", raised by the technician. Staff follow up by phone.
+export interface IJobIssue {
+  _id: Types.ObjectId;
+  note: string;
+  photo?: IBookingPhoto;
+  at: Date;
+  resolvedAt?: Date;
+  resolvedBy?: Types.ObjectId;
+  resolution?: string;
+}
+
+// What the technician records while doing the job. Never sent to the customer.
+export interface IJob {
+  acceptedAt?: Date;
+  onTheWayAt?: Date;
+  arrivedAt?: Date;
+  startedAt?: Date;
+  completedAt?: Date;
+  summary?: string;
+  photos: IJobPhoto[];
+  notes: IJobNote[];
+  issues: IJobIssue[];
+}
+
 export interface IBooking {
   _id: Types.ObjectId;
   // Readable number, for example SN-000123
@@ -99,6 +139,11 @@ export interface IBooking {
   holdsSlot?: boolean;
   jobStage?: JobStage;
   manualConfirmation?: IManualConfirmation;
+
+  // The job itself
+  job?: IJob;
+  // True while a flagged issue has not been followed up
+  jobIssueOpen?: boolean;
 
   // Sent by the app so a retry returns the same booking instead of creating a second one
   clientRequestId?: string;
@@ -175,6 +220,42 @@ const manualConfirmationSchema = new Schema<IManualConfirmation>(
   { _id: false }
 );
 
+const jobPhotoSchema = new Schema<IJobPhoto>({
+  kind: { type: String, enum: JOB_PHOTO_KINDS, required: true },
+  url: { type: String, required: true },
+  publicId: { type: String, required: true },
+  at: { type: Date, required: true },
+});
+
+const jobNoteSchema = new Schema<IJobNote>({
+  text: { type: String, required: true, maxlength: 500 },
+  at: { type: Date, required: true },
+});
+
+const jobIssueSchema = new Schema<IJobIssue>({
+  note: { type: String, required: true, maxlength: 500 },
+  photo: { type: photoSchema },
+  at: { type: Date, required: true },
+  resolvedAt: Date,
+  resolvedBy: { type: Schema.Types.ObjectId, ref: "User" },
+  resolution: { type: String, maxlength: 500 },
+});
+
+const jobSchema = new Schema<IJob>(
+  {
+    acceptedAt: Date,
+    onTheWayAt: Date,
+    arrivedAt: Date,
+    startedAt: Date,
+    completedAt: Date,
+    summary: { type: String, maxlength: 1000 },
+    photos: { type: [jobPhotoSchema], default: [] },
+    notes: { type: [jobNoteSchema], default: [] },
+    issues: { type: [jobIssueSchema], default: [] },
+  },
+  { _id: false }
+);
+
 const bookingSchema = new Schema<IBooking>(
   {
     reference: { type: String, required: true, unique: true },
@@ -200,6 +281,9 @@ const bookingSchema = new Schema<IBooking>(
     holdsSlot: Boolean,
     jobStage: { type: String, enum: JOB_STAGES },
     manualConfirmation: manualConfirmationSchema,
+
+    job: jobSchema,
+    jobIssueOpen: Boolean,
 
     clientRequestId: { type: String, minlength: 8, maxlength: 64 },
   },

@@ -77,7 +77,7 @@ async function loadContext(idOrRef: string): Promise<JobContext> {
 
 type FitInput = Pick<
   ITechnicianProfile,
-  "serviceCategories" | "specializations" | "workingLocations" | "weeklyAvailability"
+  "serviceCategories" | "specializations" | "workingLocations" | "weeklyAvailability" | "isAvailable"
 >;
 
 type AreaFit = "city" | "state" | "none";
@@ -139,6 +139,7 @@ function fitFor(profile: FitInput, job: JobContext) {
   const warnings: string[] = [];
   const notes: string[] = [];
 
+  if (!profile.isAvailable) warnings.push("Has switched off new jobs");
   if (!service) warnings.push("Does not offer this service");
   if (area === "none") warnings.push(`Does not work in ${job.state}`);
   else if (area === "state") notes.push(`Works in ${job.state}, but ${job.city} is not on their list`);
@@ -245,6 +246,7 @@ export async function listCandidates(idOrRef: string, search?: string) {
         evening: !!load.windows.evening,
       },
       jobsThisWeek: load.week,
+      acceptingJobs: p.isAvailable,
       isCurrent: job.technicianId === String(p._id),
       level: clash ? ("busy" as const) : fit.warnings.length > 0 ? ("check" as const) : ("good" as const),
     };
@@ -439,6 +441,8 @@ export async function reassignBooking(idOrRef: string, input: ReassignInput, ctx
       { _id: job.bookingId, status: "assigned", technician: job.technicianId },
       {
         $set: assignmentFields(tech, ctx),
+        // The new technician starts fresh: acceptance times and evidence belonged to the old one
+        $unset: { job: 1, jobIssueOpen: 1 },
         $push: {
           statusHistory: event,
           assignmentHistory: assignmentEvent("reassigned", tech.profile._id, ctx, {
@@ -496,6 +500,8 @@ export async function unassignBooking(idOrRef: string, reason: string, ctx: Audi
         assignedBy: 1,
         holdsSlot: 1,
         jobStage: 1,
+        job: 1,
+        jobIssueOpen: 1,
       },
       push: {
         assignmentHistory: assignmentEvent("unassigned", new Types.ObjectId(job.technicianId), ctx, {

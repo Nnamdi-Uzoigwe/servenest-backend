@@ -10,7 +10,13 @@ import { signUpload } from "@/services/cloudinary.service";
 const router = Router();
 
 const signSchema = z.object({
-  purpose: z.enum(["avatar", "technician_document", "service_image", "booking_photo"]),
+  purpose: z.enum([
+    "avatar",
+    "technician_document",
+    "service_image",
+    "booking_photo",
+    "job_photo",
+  ]),
 });
 
 // Who may upload what
@@ -19,6 +25,7 @@ const ALLOWED: Record<z.infer<typeof signSchema>["purpose"], Role[]> = {
   technician_document: ["technician"],
   service_image: ["admin"],
   booking_photo: ["customer"],
+  job_photo: ["technician"],
 };
 
 router.post("/sign", authenticate, uploadLimiter, validate(signSchema), (req, res) => {

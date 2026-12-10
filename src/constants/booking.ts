@@ -83,3 +83,6 @@ export const JOB_STAGES = [
   "completed",
 ] as const;
 export type JobStage = (typeof JOB_STAGES)[number];
+
+export const JOB_PHOTO_KINDS = ["before", "after"] as const;
+export type JobPhotoKind = (typeof JOB_PHOTO_KINDS)[number];
