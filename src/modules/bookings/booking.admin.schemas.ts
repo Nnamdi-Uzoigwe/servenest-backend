@@ -19,6 +19,8 @@ export const adminBookingsQuerySchema = z
     state: z.string().trim().min(1).max(50).optional(),
     city: z.string().trim().min(1).max(60).optional(),
     q: z.string().trim().min(1).max(100).optional(),
+    // Only bookings where a technician flagged a problem that nobody has followed up yet
+    issue: z.literal("1").optional(),
     sort: z.enum(["newest", "oldest", "scheduled"]).default("newest"),
     page: z.coerce.number().int().min(1).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(20),

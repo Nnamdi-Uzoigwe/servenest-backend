@@ -43,6 +43,15 @@ export const issueSchema = z.object({
   photo: image.optional(),
 });
 
+export const resolveIssueSchema = z.object({
+  // Internal. The technician only sees that the team followed up.
+  resolution: z
+    .string()
+    .trim()
+    .min(5, "Say what you did, in at least 5 characters")
+    .max(500, "Keep it under 500 characters"),
+});
+
 export type ListJobsQuery = z.infer<typeof listJobsQuerySchema>;
 export type PhotoInput = z.infer<typeof photoSchema>;
 export type IssueInput = z.infer<typeof issueSchema>;

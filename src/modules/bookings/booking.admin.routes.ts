@@ -4,6 +4,8 @@ import { adminOnly, staffOnly } from "@/middleware/authorize";
 import { validate } from "@/middleware/validate";
 import { ApiError } from "@/utils/ApiError";
 import type { AuditContext } from "@/modules/audit/audit.service";
+import { resolveIssueSchema } from "@/modules/jobs/job.schemas";
+import { resolveIssue } from "@/modules/jobs/job.review.service";
 import {
   adminBookingsQuerySchema,
   reasonSchema,
@@ -109,6 +111,16 @@ router.post("/:idOrRef/reassign", validate(reassignSchema), async (req, res) => 
 router.post("/:idOrRef/unassign", validate(reasonOnlySchema), async (req, res) => {
   const data = await dispatch.unassignBooking(refParam(req), req.body.reason, ctx(req));
   res.json({ success: true, message: "Technician removed", data });
+});
+
+router.post("/:idOrRef/issues/:issueId/resolve", validate(resolveIssueSchema), async (req, res) => {
+  const data = await resolveIssue(
+    refParam(req),
+    String(req.params.issueId),
+    req.body.resolution,
+    ctx(req)
+  );
+  res.json({ success: true, message: "Marked as followed up", data });
 });
 
 // Administrators only: confirms a booking that was paid another way, until online payment exists

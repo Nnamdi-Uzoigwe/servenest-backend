@@ -79,6 +79,7 @@ export async function listBookings(q: AdminBookingsQuery) {
     filter.service = { $in: await Service.find({ category: q.category }).distinct("_id") };
   }
 
+  if (q.issue) filter.jobIssueOpen = true;
   if (q.state) filter["address.state"] = q.state;
   if (q.city) filter["address.city"] = new RegExp(escapeRegex(q.city), "i");
 
@@ -111,7 +112,7 @@ export async function listBookings(q: AdminBookingsQuery) {
       .limit(q.limit)
       .populate("customer", CUSTOMER_FIELDS)
       .populate(TECHNICIAN_POPULATE)
-      .select("-__v -clientRequestId -statusHistory -assignmentHistory")
+      .select("-__v -clientRequestId -statusHistory -assignmentHistory -job")
       .lean(),
     Booking.countDocuments(filter),
   ]);
@@ -130,7 +131,9 @@ export async function getBookingStats() {
   const stats = Object.fromEntries(BOOKING_STATUSES.map((s) => [s, 0])) as Record<BookingStatus, number>;
   for (const row of rows) stats[row._id] = row.count;
 
-  return { ...stats, total: Object.values(stats).reduce((a, b) => a + b, 0) };
+  const openIssues = await Booking.countDocuments({ jobIssueOpen: true });
+
+  return { ...stats, total: Object.values(stats).reduce((a, b) => a + b, 0), openIssues };
 }
 
 export async function getBookingDetail(idOrRef: string) {
@@ -141,6 +144,7 @@ export async function getBookingDetail(idOrRef: string) {
     .populate("statusHistory.by", "fullName role")
     .populate(TECHNICIAN_POPULATE)
     .populate("assignmentHistory.by", "fullName role")
+    .populate("job.issues.resolvedBy", "fullName")
     .populate({
       path: "assignmentHistory.technician",
       select: "user",
