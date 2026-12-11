@@ -21,7 +21,17 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: "1mb" }));
+app.use(
+  express.json({
+    limit: "1mb",
+    // Webhook signatures are checked against the exact bytes that were sent, so keep a copy of them
+    verify: (req, _res, buf) => {
+      if (req.url?.startsWith("/api/v1/webhooks/")) {
+        (req as unknown as { rawBody?: Buffer }).rawBody = buf;
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true }));
 if (!env.isProd) app.use(morgan("dev"));
 

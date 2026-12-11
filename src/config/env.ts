@@ -20,6 +20,17 @@ const schema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
+
+  // Paystack. Payments run in test mode: a test key starts with sk_test_
+  PAYSTACK_SECRET_KEY: z.string().optional(),
+  // Created on the Paystack dashboard under Developers, API configuration. Starts with whsec_
+  PAYSTACK_WEBHOOK_SECRET: z.string().optional(),
+  // A live key is refused unless this is "true"
+  PAYSTACK_ALLOW_LIVE: z.enum(["true", "false"]).default("false"),
+  // The public address Paystack can reach: your tunnel while developing
+  PUBLIC_API_URL: z.string().url().optional(),
+  // The share of each payment that ServeNest keeps, as a percentage
+  PLATFORM_COMMISSION_PERCENT: z.coerce.number().min(0).max(100).default(15),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -27,6 +38,19 @@ const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
   console.error("Invalid environment variables:");
   console.error(parsed.error.flatten().fieldErrors);
+  process.exit(1);
+}
+
+const paystackKey = parsed.data.PAYSTACK_SECRET_KEY;
+
+if (paystackKey && !/^sk_(test|live)_/.test(paystackKey)) {
+  console.error("PAYSTACK_SECRET_KEY is not a Paystack secret key. It should start with sk_test_.");
+  process.exit(1);
+}
+
+// Payments run in test mode only, so a live key stops the server unless that is switched off on purpose
+if (paystackKey?.startsWith("sk_live_") && parsed.data.PAYSTACK_ALLOW_LIVE !== "true") {
+  console.error("PAYSTACK_SECRET_KEY is a live key. Payments run in test mode. Use an sk_test_ key.");
   process.exit(1);
 }
 

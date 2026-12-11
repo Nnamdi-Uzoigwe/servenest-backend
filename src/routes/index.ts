@@ -10,6 +10,9 @@ import addressRoutes from "@/modules/addresses/address.routes";
 import bookingRoutes from "@/modules/bookings/booking.routes";
 import bookingAdminRoutes from "@/modules/bookings/booking.admin.routes";
 import jobRoutes from "@/modules/jobs/job.routes";
+import paymentRoutes from "@/modules/payments/payment.routes";
+import paymentAdminRoutes from "@/modules/payments/payment.admin.routes";
+import webhookRoutes from "@/modules/payments/webhook.routes";
 import uploadRoutes from "@/modules/uploads/uploads.routes";
 import auditRoutes from "@/modules/audit/audit.routes";
 
@@ -32,10 +35,13 @@ router.use("/catalog", catalogPublicRoutes);
 router.use("/customers/me/addresses", addressRoutes);
 router.use("/bookings", bookingRoutes);
 router.use("/jobs", jobRoutes);
+router.use("/payments", paymentRoutes);
+router.use("/webhooks", webhookRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/admin/technicians", technicianAdminRoutes);
 router.use("/admin/catalog", catalogAdminRoutes);
 router.use("/admin/bookings", bookingAdminRoutes);
+router.use("/admin/payments", paymentAdminRoutes);
 router.use("/admin/audit-logs", auditRoutes);
 
 export default router;

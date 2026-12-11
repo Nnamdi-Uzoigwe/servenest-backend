@@ -16,6 +16,7 @@ import { Booking, type IAssignmentEvent, type IStatusEvent } from "@/modules/boo
 import { getBookingDetail } from "@/modules/bookings/booking.admin.service";
 import { lookupKey, transitionBooking } from "@/modules/bookings/booking.service";
 import type { AssignInput, ReassignInput } from "@/modules/dispatch/dispatch.schemas";
+import { recordOfflinePayment } from "@/modules/payments/payment.service";
 import { TechnicianProfile, type ITechnicianProfile } from "@/modules/technicians/technicianProfile.model";
 import { User } from "@/modules/users/user.model";
 
@@ -523,25 +524,7 @@ export async function unassignBooking(idOrRef: string, reason: string, ctx: Audi
   return getBookingDetail(String(updated._id));
 }
 
-// Until online payment exists (Phase 4), an administrator can confirm a booking that was paid another way
-export async function confirmBookingManually(idOrRef: string, reason: string, ctx: AuditContext) {
-  const key = lookupKey(idOrRef);
-  if (!key) throw ApiError.notFound("Booking not found");
-
-  const updated = await transitionBooking(key, "confirmed", actorOf(ctx), {
-    fromOnly: ["awaiting_payment"],
-    note: "Your booking was confirmed by our team.",
-    set: { manualConfirmation: { reason, by: ctx.actorId, at: new Date() } },
-  });
-
-  if (!updated) return explainMiss(idOrRef, "confirm");
-
-  await logAudit(ctx, {
-    action: "booking.confirmed_manually",
-    entityType: "Booking",
-    entityId: updated._id,
-    metadata: { reference: updated.reference, reason },
-  });
-
-  return getBookingDetail(String(updated._id));
-}
+// Until a booking is paid online, an administrator can record that it was paid another way.
+// This creates a real payment record, so every booking has one money trail.
+export const confirmBookingManually = (idOrRef: string, reason: string, ctx: AuditContext) =>
+  recordOfflinePayment(idOrRef, reason, ctx);

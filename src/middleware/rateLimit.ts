@@ -38,3 +38,12 @@ export const publicLimiter = rateLimit({
   legacyHeaders: false,
   message,
 });
+
+// Starting and checking payments
+export const paymentLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: env.isProd ? 30 : 300,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message,
+});
