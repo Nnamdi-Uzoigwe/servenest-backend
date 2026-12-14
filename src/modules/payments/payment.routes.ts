@@ -35,16 +35,25 @@ router.get("/return", (_req, res) => {
   res.type("html").send(RETURN_PAGE);
 });
 
-router.use(authenticate, customerOnly, paymentLimiter);
+router.use(authenticate, customerOnly);
+
+// Reading is cheap, because it only looks at our own records, so it is not rate limited
+router.get("/bookings/:idOrRef", async (req, res) => {
+  const data = await payments.listMyBookingPayments(req.auth!.userId, String(req.params.idOrRef));
+  res.json({ success: true, data });
+});
+
+router.get("/:reference", async (req, res) => {
+  const data = await payments.getMyPayment(req.auth!.userId, String(req.params.reference));
+  res.json({ success: true, data });
+});
+
+// Anything that talks to Paystack is limited
+router.use(paymentLimiter);
 
 router.post("/bookings/:idOrRef/initialize", async (req, res) => {
   const data = await payments.initializePayment(req.auth!.userId, String(req.params.idOrRef));
   res.status(201).json({ success: true, data });
-});
-
-router.get("/bookings/:idOrRef", async (req, res) => {
-  const data = await payments.listMyBookingPayments(req.auth!.userId, String(req.params.idOrRef));
-  res.json({ success: true, data });
 });
 
 router.post("/:reference/verify", async (req, res) => {

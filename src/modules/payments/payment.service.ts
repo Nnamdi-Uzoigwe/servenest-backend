@@ -381,3 +381,13 @@ export async function getPayment(reference: string) {
   if (!payment) throw ApiError.notFound("Payment not found");
   return payment;
 }
+
+// The app reads this every few seconds while a checkout is open. It only looks at our own records,
+// which the webhook keeps up to date, so it never calls Paystack.
+export async function getMyPayment(userId: string, reference: string) {
+  const payment = await Payment.findOne({ reference, customer: userId }).lean();
+  if (!payment) throw ApiError.notFound("Payment not found");
+
+  const booking = await Booking.findById(payment.booking).select("status").lean();
+  return { payment: presentPayment(payment), bookingStatus: booking?.status };
+}
