@@ -10,6 +10,7 @@ import {
 import { ApiError } from "@/utils/ApiError";
 import { formatLongDate } from "@/utils/lagosTime";
 import { escapeRegex } from "@/utils/regex";
+import { refundAfterCancellation } from "@/modules/payments/refund.service";
 import { logAudit, type AuditContext } from "@/modules/audit/audit.service";
 import { Service } from "@/modules/catalog/service.model";
 import { User } from "@/modules/users/user.model";
@@ -211,7 +212,10 @@ export async function cancelBookingByStaff(idOrRef: string, reason: string, ctx:
     note: reason,
     set: { cancellation: { by: "admin", reason, at: new Date() } },
   });
-  if (!updated) return explainFailure(key, "cancel");
+    if (!updated) return explainFailure(key, "cancel");
+
+  // Paid and no technician yet: refunded in full. Otherwise the payment is flagged for a decision.
+  await refundAfterCancellation(updated, "staff");
   await closeQuotesForBooking(updated._id);
 
   await logAudit(ctx, {
