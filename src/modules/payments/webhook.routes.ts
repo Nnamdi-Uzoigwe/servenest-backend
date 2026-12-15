@@ -1,12 +1,13 @@
 import { Router, type Request, type Response } from "express";
 import { verifyPaystackWebhook } from "@/modules/payments/paystack.signature";
 import { settlePayment } from "@/modules/payments/payment.service";
+import { applyRefundWebhook } from "@/modules/payments/refund.service";
 
 const router = Router();
 
 interface PaystackEvent {
   event?: string;
-  data?: { reference?: string };
+  data?: { reference?: string; transaction_reference?: string; status?: string; amount?: string | number };
 }
 
 router.post("/paystack", async (req: Request, res: Response) => {
@@ -29,11 +30,13 @@ router.post("/paystack", async (req: Request, res: Response) => {
     // The event only tells us which payment to look at. It is checked with Paystack before anything happens.
     if (event.event === "charge.success" && typeof event.data?.reference === "string") {
       await settlePayment(event.data.reference, "webhook");
+    } else if (event.event?.startsWith("refund.")) {
+      await applyRefundWebhook(event.data);
     }
-    // Refund and transfer events are handled in the steps that need them
+    // Transfer events are handled in the step that sends payouts
   } catch (err) {
     console.error("Paystack webhook processing failed:", err);
-    // Paystack tries again later, and settling a payment is safe to repeat
+    // Paystack tries again later, and everything above is safe to repeat
     res.sendStatus(500);
     return;
   }

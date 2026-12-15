@@ -6,6 +6,7 @@ import { CURRENCY, PENDING_REUSE_MINUTES } from "@/constants/payment";
 import { ApiError } from "@/utils/ApiError";
 import { escapeRegex } from "@/utils/regex";
 import { inTransaction } from "@/utils/transaction";
+import { Refund } from "@/modules/payments/refund.model";
 import {
   initializeTransaction,
   verifyTransaction,
@@ -32,7 +33,16 @@ const newReference = (prefix: string) =>
 export function presentPayment(
   p: Pick<
     IPayment,
-    "reference" | "bookingReference" | "amount" | "currency" | "status" | "method" | "channel" | "paidAt" | "createdAt"
+    | "reference"
+    | "bookingReference"
+    | "amount"
+    | "currency"
+    | "status"
+    | "method"
+    | "channel"
+    | "paidAt"
+    | "createdAt"
+    | "refundedAmount"
   >
 ) {
   return {
@@ -44,6 +54,7 @@ export function presentPayment(
     method: p.method,
     ...(p.channel ? { channel: p.channel } : {}),
     ...(p.paidAt ? { paidAt: p.paidAt } : {}),
+    ...(p.refundedAmount ? { refundedAmount: p.refundedAmount } : {}),
     createdAt: p.createdAt,
   };
 }
@@ -379,7 +390,14 @@ export async function getPayment(reference: string) {
     .select(ADMIN_SELECT)
     .lean();
   if (!payment) throw ApiError.notFound("Payment not found");
-  return payment;
+
+  const refunds = await Refund.find({ payment: payment._id })
+    .sort({ createdAt: -1 })
+    .populate("initiatedBy", "fullName")
+    .select("-__v")
+    .lean();
+
+  return { ...payment, refunds };
 }
 
 // The app reads this every few seconds while a checkout is open. It only looks at our own records,

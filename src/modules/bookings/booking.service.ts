@@ -13,6 +13,7 @@ import type { Role } from "@/constants/enums";
 import { ApiError } from "@/utils/ApiError";
 import { addDays, lagosNow } from "@/utils/lagosTime";
 import { assertOwnedAsset } from "@/services/cloudinary.service";
+import { refundAfterCancellation } from "@/modules/payments/refund.service";
 import { SavedAddress } from "@/modules/addresses/address.model";
 import { OBJECT_ID } from "@/modules/catalog/catalog.schemas";
 import { ServiceCategory } from "@/modules/catalog/category.model";
@@ -304,8 +305,10 @@ export async function cancelMyBooking(userId: string, idOrRef: string, reason?: 
     }
   );
 
-  if (updated) {
+    if (updated) {
     await closeQuotesForBooking(updated._id);
+    // Paid and no technician yet: refunded in full. Otherwise staff are flagged to decide.
+    await refundAfterCancellation(updated, "customer");
     return present(updated);
   }
 

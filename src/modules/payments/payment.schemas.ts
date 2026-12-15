@@ -12,4 +12,16 @@ export const listPaymentsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
+export const refundSchema = z.object({
+  // Whole kobo. Left out means everything that can still be refunded.
+  amount: z.number().int().min(1, "Enter an amount above zero").optional(),
+  // Internal, never shown to the customer
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Give a reason of at least 5 characters")
+    .max(300, "Keep the reason under 300 characters"),
+});
+
+
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
