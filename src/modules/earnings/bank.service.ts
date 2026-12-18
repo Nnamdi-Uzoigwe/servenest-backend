@@ -37,11 +37,19 @@ export async function checkAccount(userId: string, bankCode: string, accountNumb
 
   if (outcome.kind === "ok") {
     const user = await User.findById(userId).select("fullName").lean();
+    const nameMatches = sharesAName(outcome.accountName, user?.fullName ?? "");
+
+    // In test mode the bank returns made up names, so a name that does not match is treated like a lookup that is not available
+    if (!nameMatches && isTestMode()) {
+      return { bankName: bank.name, verified: false as const, accountName: null, nameMatches: false };
+    }
+
+    // The holder's name is only shown when it is the technician's own, so nobody can look up other people's accounts
     return {
       bankName: bank.name,
       verified: true as const,
-      accountName: outcome.accountName,
-      nameMatches: sharesAName(outcome.accountName, user?.fullName ?? ""),
+      accountName: nameMatches ? outcome.accountName : null,
+      nameMatches,
     };
   }
 
@@ -82,7 +90,7 @@ export async function saveAccount(
       const message = "The account name does not match your name on ServeNest. Use an account in your own name.";
       throw ApiError.badRequest(message, { accountNumber: message });
     }
-    accountName = check.accountName;
+    accountName = check.accountName ?? "";
   } else {
     if (!input.accountName) {
       const message = "Enter the name on the account";
