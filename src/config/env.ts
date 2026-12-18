@@ -31,6 +31,8 @@ const schema = z.object({
   PUBLIC_API_URL: z.string().url().optional(),
   // The share of each payment that ServeNest keeps, as a percentage
   PLATFORM_COMMISSION_PERCENT: z.coerce.number().min(0).max(100).default(15),
+  // How long after a job is completed before its earnings can be withdrawn
+  EARNINGS_HOLD_HOURS: z.coerce.number().min(0).max(720).default(24),
 });
 
 const parsed = schema.safeParse(process.env);

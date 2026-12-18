@@ -7,6 +7,7 @@ import {
 } from "@/services/paystack.service";
 import { logAudit, type AuditContext } from "@/modules/audit/audit.service";
 import { Payment, type IPayment } from "@/modules/payments/payment.model";
+import { syncEarningForBooking } from "@/modules/earnings/earnings.service";
 import {
   REFUND_STATUSES,
   Refund,
@@ -65,8 +66,8 @@ async function moveRefund(
   source: string,
   opts: MoveOptions = {}
 ) {
-  return inTransaction(async (session) => {
-    const moved = await Refund.findOneAndUpdate(
+  const moved = await inTransaction(async (session) => {
+    const result = await Refund.findOneAndUpdate(
       { _id: refundId, status: { $in: mayMoveTo(to) } },
       {
         $set: { status: to, ...opts.patch },
@@ -76,28 +77,28 @@ async function moveRefund(
       },
       { new: true, session }
     );
-    if (!moved) return null;
+    if (!result) return null;
 
     if (to === "processed") {
       await Payment.updateOne(
-        { _id: moved.payment, flag: { $regex: /^refund_/ } },
+        { _id: result.payment, flag: { $regex: /^refund_/ } },
         { $unset: { flag: 1 } },
         { session }
       );
     } else if (to === "needs_attention") {
-      await Payment.updateOne({ _id: moved.payment }, { $set: { flag: "refund_needs_attention" } }, { session });
+      await Payment.updateOne({ _id: result.payment }, { $set: { flag: "refund_needs_attention" } }, { session });
     } else if (to === "failed") {
       await Payment.updateOne(
-        { _id: moved.payment },
+        { _id: result.payment },
         {
-          $inc: { refundedAmount: -moved.amount },
+          $inc: { refundedAmount: -result.amount },
           ...(opts.quiet
             ? {}
             : {
                 $set: {
                   flag: "refund_failed",
                   // The customer is still owed this money
-                  ...(moved.kind === "cancellation" ? { needsRefund: true } : {}),
+                  ...(result.kind === "cancellation" ? { needsRefund: true } : {}),
                 },
               }),
         },
@@ -105,8 +106,15 @@ async function moveRefund(
       );
     }
 
-    return moved;
+    return result;
   });
+
+  // A refund that did not happen gives the technician's earning back
+  if (moved && to === "failed") {
+    await syncEarningForBooking(moved.booking).catch((err) => console.error("Earning sync failed:", err));
+  }
+
+  return moved;
 }
 
 // Sets the money aside before anything is sent, so two refunds at once can never add up to more than was paid
@@ -220,6 +228,9 @@ export async function requestRefund(input: RefundRequest) {
   }
 
   if (!offline) await sendToPaystack(refund.toObject(), payment);
+
+  // The technician's earning follows what the customer really paid
+  await syncEarningForBooking(payment.booking).catch((err) => console.error("Earning sync failed:", err));
 
   // Once everything is refunded, there is nothing left to flag
   await Payment.updateOne(

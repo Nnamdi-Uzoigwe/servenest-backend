@@ -57,6 +57,18 @@ export interface IVerification {
   verifiedBy?: Types.ObjectId;
 }
 
+// Where a technician's payouts go. Only what is needed is kept: the full account number stays with Paystack.
+export interface IPayoutAccount {
+  bankCode: string;
+  bankName: string;
+  accountLast4: string;
+  accountName: string;
+  // False when the name could not be checked with the bank, which only happens in test mode
+  nameVerified: boolean;
+  recipientCode: string;
+  addedAt: Date;
+}
+
 export interface ITechnicianProfile {
   _id: Types.ObjectId;
   user: Types.ObjectId;
@@ -77,6 +89,7 @@ export interface ITechnicianProfile {
   rejectionReasons: RejectionReasonCode[];
   suspensionReason?: string;
   verification?: IVerification;
+  payoutAccount?: IPayoutAccount;
   reviewedBy?: Types.ObjectId;
   reviewedAt?: Date;
   ratingAverage: number;
@@ -162,6 +175,15 @@ const technicianProfileSchema = new Schema<ITechnicianProfile>(
       idReviewed: Boolean,
       verifiedAt: Date,
       verifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    },
+    payoutAccount: {
+      bankCode: String,
+      bankName: String,
+      accountLast4: String,
+      accountName: String,
+      nameVerified: Boolean,
+      recipientCode: String,
+      addedAt: Date,
     },
     reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
     reviewedAt: Date,

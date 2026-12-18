@@ -154,3 +154,136 @@ export async function fetchRefund(id: number): Promise<PaystackRefund> {
     return toApiError(err);
   }
 }
+
+// Payouts
+
+export interface PaystackBank {
+  name: string;
+  code: string;
+}
+
+let banksCache: { at: number; banks: PaystackBank[] } | null = null;
+const BANKS_TTL_MS = 12 * 60 * 60 * 1000;
+
+// Nigerian banks, kept for half a day because the list barely changes
+export async function listBanks(): Promise<PaystackBank[]> {
+  if (banksCache && Date.now() - banksCache.at < BANKS_TTL_MS) return banksCache.banks;
+
+  const seen = new Map<string, PaystackBank>();
+
+  try {
+    // Pages are read until one adds nothing new
+    for (let page = 1; page <= 6; page += 1) {
+      const rows = await call<Array<{ name: string; code: string; active?: boolean }>>(
+        "GET",
+        `/bank?country=nigeria&currency=NGN&perPage=100&page=${page}`
+      );
+
+      const before = seen.size;
+      for (const row of rows) {
+        if (row.code && row.name && row.active !== false) seen.set(row.code, { name: row.name, code: row.code });
+      }
+      if (rows.length === 0 || seen.size === before) break;
+    }
+  } catch (err) {
+    return toApiError(err);
+  }
+
+  const banks = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+  banksCache = { at: Date.now(), banks };
+  return banks;
+}
+
+export type ResolveOutcome =
+  | { kind: "ok"; accountName: string }
+  | { kind: "refused"; message: string }
+  | { kind: "unknown" };
+
+// Asks the bank who owns an account
+export async function resolveAccount(accountNumber: string, bankCode: string): Promise<ResolveOutcome> {
+  try {
+    const data = await call<{ account_name: string }>(
+      "GET",
+      `/bank/resolve?account_number=${encodeURIComponent(accountNumber)}&bank_code=${encodeURIComponent(bankCode)}`
+    );
+    return { kind: "ok", accountName: data.account_name };
+  } catch (err) {
+    if (err instanceof ProviderError) return { kind: "refused", message: err.providerMessage };
+    if (err instanceof UncertainError) return { kind: "unknown" };
+    throw err;
+  }
+}
+
+export interface PaystackRecipient {
+  recipient_code: string;
+  name: string;
+}
+
+export async function createRecipient(input: { name: string; accountNumber: string; bankCode: string }) {
+  try {
+    return await call<PaystackRecipient>("POST", "/transferrecipient", {
+      type: "nuban",
+      name: input.name,
+      account_number: input.accountNumber,
+      bank_code: input.bankCode,
+      currency: "NGN",
+    });
+  } catch (err) {
+    return toApiError(err);
+  }
+}
+
+export interface PaystackTransfer {
+  status: string;
+  reference: string;
+  transfer_code: string;
+  amount: number;
+  fee_charged?: number;
+}
+
+export type TransferOutcome =
+  | { kind: "created"; transfer: PaystackTransfer }
+  // Paystack said no, and told us why
+  | { kind: "refused"; message: string }
+  // No answer: the transfer may or may not exist at Paystack
+  | { kind: "unknown" };
+
+export async function initiateTransfer(input: {
+  amount: number;
+  recipient: string;
+  reason: string;
+  reference: string;
+}): Promise<TransferOutcome> {
+  try {
+    return {
+      kind: "created",
+      transfer: await call<PaystackTransfer>("POST", "/transfer", { source: "balance", ...input }),
+    };
+  } catch (err) {
+    if (err instanceof ProviderError) return { kind: "refused", message: err.providerMessage };
+    if (err instanceof UncertainError) return { kind: "unknown" };
+    throw err;
+  }
+}
+
+// Returns null when Paystack has no transfer with that reference
+export async function verifyTransfer(reference: string): Promise<PaystackTransfer | null> {
+  try {
+    return await call<PaystackTransfer>("GET", `/transfer/verify/${encodeURIComponent(reference)}`);
+  } catch (err) {
+    if (err instanceof ProviderError && (err.status === 404 || /not found/i.test(err.providerMessage))) {
+      return null;
+    }
+    return toApiError(err);
+  }
+}
+
+// The naira balance that transfers are paid from, in kobo
+export async function getBalance(): Promise<number> {
+  try {
+    const rows = await call<Array<{ currency: string; balance: number }>>("GET", "/balance");
+    return rows.find((r) => r.currency === "NGN")?.balance ?? 0;
+  } catch (err) {
+    return toApiError(err);
+  }
+}

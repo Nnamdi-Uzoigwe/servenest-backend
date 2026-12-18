@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { verifyPaystackWebhook } from "@/modules/payments/paystack.signature";
 import { settlePayment } from "@/modules/payments/payment.service";
 import { applyRefundWebhook } from "@/modules/payments/refund.service";
+import { applyTransferWebhook } from "@/modules/earnings/payout.service";
 
 const router = Router();
 
@@ -32,8 +33,9 @@ router.post("/paystack", async (req: Request, res: Response) => {
       await settlePayment(event.data.reference, "webhook");
     } else if (event.event?.startsWith("refund.")) {
       await applyRefundWebhook(event.data);
+    } else if (event.event?.startsWith("transfer.")) {
+      await applyTransferWebhook(event.data);
     }
-    // Transfer events are handled in the step that sends payouts
   } catch (err) {
     console.error("Paystack webhook processing failed:", err);
     // Paystack tries again later, and everything above is safe to repeat

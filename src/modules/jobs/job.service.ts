@@ -16,6 +16,7 @@ import { inTransaction } from "@/utils/transaction";
 import { assertOwnedAsset, deleteAsset } from "@/services/cloudinary.service";
 import { logAudit, type AuditContext } from "@/modules/audit/audit.service";
 import { Booking, type IBooking, type IStatusEvent } from "@/modules/bookings/booking.model";
+import { recordEarning } from "@/modules/earnings/earnings.service";
 import { lookupKey, transitionBooking } from "@/modules/bookings/booking.service";
 import {
   groupOf,
@@ -373,6 +374,9 @@ export async function completeJob(
     if (!closed) return null;
 
     await TechnicianProfile.updateOne({ _id: profileId }, { $inc: { completedJobsCount: 1 } }, { session });
+
+    // The job and its earning are written together, or neither is
+    await recordEarning(closed, profileId, session);
     return closed;
   });
 
